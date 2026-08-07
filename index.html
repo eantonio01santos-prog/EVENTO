@@ -1,0 +1,647 @@
+<style>
+    /* Estilos e Cores Fiéis ao Layout Original */
+    body {
+        background-color: #0f172a;
+        color: #f8fafc;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    .number-badge {
+        background: #334155;
+        color: #94a3b8;
+        padding: 2px 8px;
+        border-radius: 6px;
+        font-size: 0.85rem;
+        font-weight: 600;
+    }
+
+    .kit-badge {
+        display: inline-block;
+        background: rgba(16, 185, 129, 0.2);
+        color: #10b981;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 0.75rem;
+        margin-top: 4px;
+    }
+
+    .tag-laranja {
+        background: rgba(249, 115, 22, 0.2);
+        color: #f97316;
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 0.85rem;
+        font-weight: 600;
+    }
+
+    .cell-inscricao {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .btn-checkin-pending {
+        background: rgba(239, 68, 68, 0.15);
+        color: #ef4444;
+        border: 1px solid rgba(239, 68, 68, 0.3);
+        padding: 4px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 0.8rem;
+        transition: all 0.2s;
+    }
+
+    .btn-checkin-pending:hover {
+        background: rgba(239, 68, 68, 0.3);
+    }
+
+    .btn-checkin-done {
+        background: rgba(16, 185, 129, 0.15);
+        color: #10b981;
+        border: 1px solid rgba(16, 185, 129, 0.3);
+        padding: 4px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 0.8rem;
+        transition: all 0.2s;
+    }
+
+    .btn-checkin-done:hover {
+        background: rgba(16, 185, 129, 0.3);
+    }
+
+    .btn-qr, .btn-view, .btn-edit, .btn-danger {
+        padding: 5px 10px;
+        border-radius: 6px;
+        border: none;
+        cursor: pointer;
+        font-size: 0.85rem;
+        font-weight: 600;
+        margin-right: 4px;
+        transition: transform 0.1s, opacity 0.2s;
+    }
+
+    .btn-qr:hover, .btn-view:hover, .btn-edit:hover, .btn-danger:hover {
+        transform: translateY(-1px);
+        opacity: 0.9;
+    }
+
+    .btn-qr { background: #6366f1; color: #fff; }
+    .btn-view { background: #0284c7; color: #fff; }
+    .btn-edit { background: #f59e0b; color: #fff; }
+    .btn-danger { background: #dc2626; color: #fff; }
+</style>
+
+<script>
+    // Variable global exigida pelos formulários
+    const hojeISO = new Date().toISOString().split('T')[0];
+
+    // Funções auxiliares
+    function fmt(valor) {
+        return (valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function fmtData(dataStr) {
+        if (!dataStr) return '-';
+        const [ano, mes, dia] = dataStr.split('-');
+        return `${dia}/${mes}/${ano}`;
+    }
+
+    function fmtNumero(num) {
+        return num < 10 ? `0${num}` : num;
+    }
+
+    function toggleParcelas(selectId, groupClass) {
+        const select = document.getElementById(selectId);
+        const group = document.getElementById(groupClass);
+        if (select && group) {
+            group.style.display = select.value === 'Cartao_Credito' ? 'block' : 'none';
+        }
+    }
+
+    function abrirImagem(url) {
+        window.open(url, '_blank');
+    }
+
+    function mostrarQRCode(id, nome, info) {
+        alert(`QR Code para: ${nome}\nID: ${id}\nInfo: ${info}`);
+    }
+
+    // Processamento e compressão de imagem
+    function processarEComprimirImagem(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.readAsDataURL(file);
+            reader.onload = (event) => {
+                const img = new Image();
+                img.src = event.target.result;
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    let width = img.width;
+                    let height = img.height;
+                    const MAX_WIDTH = 800;
+                    const MAX_HEIGHT = 800;
+
+                    if (width > height) {
+                        if (width > MAX_WIDTH) {
+                            height *= MAX_WIDTH / width;
+                            width = MAX_WIDTH;
+                        }
+                    } else {
+                        if (height > MAX_HEIGHT) {
+                            width *= MAX_HEIGHT / height;
+                            height = MAX_HEIGHT;
+                        }
+                    }
+
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+                    resolve(canvas.toDataURL('image/jpeg', 0.6));
+                };
+            };
+        });
+    }
+
+    /* --- SINCRO FIRESTORE REALTIME --- */
+    db.collection('participantes').onSnapshot(snapshot => {
+        dadosParticipantes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        renderizarParticipantes();
+        atualizarResumo();
+    });
+
+    db.collection('laranjinhas').onSnapshot(snapshot => {
+        dadosLaranjinhas = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        renderizarLaranjinhas();
+        atualizarResumo();
+    });
+
+    db.collection('despesas').onSnapshot(snapshot => {
+        dadosDespesas = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        renderizarDespesas();
+        atualizarResumo();
+    });
+
+    /* --- OPERAÇÕES PARTICIPANTES --- */
+    document.getElementById('participantForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const editId = document.getElementById('editPartId').value;
+        const fileInput = document.getElementById('comprovantePart');
+        let comprovanteBase64 = document.getElementById('editPartComprovanteExistente').value;
+
+        if (fileInput.files.length > 0) {
+            comprovanteBase64 = await processarEComprimirImagem(fileInput.files[0]);
+        }
+
+        const payload = {
+            nome: document.getElementById('nome').value,
+            telefone: document.getElementById('telefone').value,
+            responsavel: document.getElementById('responsavel').value || '-',
+            contatoResponsavel: document.getElementById('contatoResponsavel').value || '-',
+            quarto: document.getElementById('quarto').value || '-',
+            dataPagamento: document.getElementById('dataPagamentoPart').value,
+            valorInscricao: parseFloat(document.getElementById('valorInscricao').value) || 0,
+            valorEntrada: parseFloat(document.getElementById('valorEntrada').value) || 0,
+            formaPagamento: document.getElementById('formaPagamento').value,
+            parcelas: document.getElementById('formaPagamento').value === 'Cartao_Credito' ? document.getElementById('parcelas').value : '1',
+            kitEntregue: document.getElementById('kitEntregue').checked,
+            comprovante: comprovanteBase64
+        };
+
+        if (editId) {
+            await db.collection('participantes').doc(editId).update(payload);
+            cancelarEdicaoPart();
+        } else {
+            payload.presente = false;
+            payload.criadoEm = firebase.firestore.FieldValue.serverTimestamp();
+            await db.collection('participantes').add(payload);
+            document.getElementById('participantForm').reset();
+            document.getElementById('dataPagamentoPart').value = hojeISO;
+        }
+    });
+
+    function editarPart(id) {
+        const p = dadosParticipantes.find(item => item.id === id);
+        if (!p) return;
+
+        document.getElementById('editPartId').value = p.id;
+        document.getElementById('editPartComprovanteExistente').value = p.comprovante || '';
+        document.getElementById('nome').value = p.nome;
+        document.getElementById('telefone').value = p.telefone;
+        document.getElementById('responsavel').value = p.responsavel === '-' ? '' : p.responsavel;
+        document.getElementById('contatoResponsavel').value = p.contatoResponsavel === '-' ? '' : p.contatoResponsavel;
+        document.getElementById('quarto').value = p.quarto === '-' ? '' : p.quarto;
+        document.getElementById('dataPagamentoPart').value = p.dataPagamento;
+        document.getElementById('valorInscricao').value = p.valorInscricao;
+        document.getElementById('valorEntrada').value = p.valorEntrada;
+        document.getElementById('formaPagamento').value = p.formaPagamento;
+        toggleParcelas('formaPagamento', 'groupParcelas');
+        if (p.formaPagamento === 'Cartao_Credito') {
+            document.getElementById('parcelas').value = p.parcelas || '1';
+        }
+        document.getElementById('kitEntregue').checked = !!p.kitEntregue;
+
+        document.getElementById('titleParticipant').innerText = "Editar Participante";
+        document.getElementById('btnPart').innerText = "Salvar Alterações";
+        document.getElementById('btnCancelPart').style.display = "inline-block";
+        document.getElementById('cardParticipant').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function cancelarEdicaoPart() {
+        document.getElementById('editPartId').value = '';
+        document.getElementById('editPartComprovanteExistente').value = '';
+        document.getElementById('participantForm').reset();
+        document.getElementById('dataPagamentoPart').value = hojeISO;
+        document.getElementById('titleParticipant').innerText = "Cadastrar Participante";
+        document.getElementById('btnPart').innerText = "Cadastrar Participante";
+        document.getElementById('btnCancelPart').style.display = "none";
+        toggleParcelas('formaPagamento', 'groupParcelas');
+    }
+
+    async function deletarDoc(colecao, id) {
+        if (confirm("Tem certeza que deseja remover este registro permanentemente?")) {
+            await db.collection(colecao).doc(id).delete();
+        }
+    }
+
+    async function alternarCheckin(colecao, id, estadoAtual) {
+        await db.collection(colecao).doc(id).update({
+            presente: !estadoAtual
+        });
+    }
+
+    /* --- OPERAÇÕES LARANJINHAS --- */
+    document.getElementById('laranjinhaForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fileInput = document.getElementById('comprovanteLaranja');
+        let comprovanteBase64 = '';
+
+        if (fileInput.files.length > 0) {
+            comprovanteBase64 = await processarEComprimirImagem(fileInput.files[0]);
+        }
+
+        const payload = {
+            nome: document.getElementById('nomeLaranja').value,
+            funcao: document.getElementById('funcaoLaranja').value || 'Apoio',
+            dataPagamento: document.getElementById('dataPagamentoLaranja').value,
+            valorInscricao: parseFloat(document.getElementById('valorInscricaoLaranja').value) || 0,
+            formaPagamento: document.getElementById('formaPagamentoLaranja').value,
+            parcelas: document.getElementById('formaPagamentoLaranja').value === 'Cartao_Credito' ? document.getElementById('parcelasLaranja').value : '1',
+            presente: false,
+            comprovante: comprovanteBase64,
+            criadoEm: firebase.firestore.FieldValue.serverTimestamp()
+        };
+
+        await db.collection('laranjinhas').add(payload);
+        document.getElementById('laranjinhaForm').reset();
+        document.getElementById('dataPagamentoLaranja').value = hojeISO;
+    });
+
+    /* --- OPERAÇÕES DESPESAS --- */
+    document.getElementById('expenseForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fileInput = document.getElementById('comprovanteDespesa');
+        let comprovanteBase64 = '';
+
+        if (fileInput.files.length > 0) {
+            comprovanteBase64 = await processarEComprimirImagem(fileInput.files[0]);
+        }
+
+        const payload = {
+            dataDespesa: document.getElementById('dataDespesa').value,
+            categoria: document.getElementById('categoriaDespesa').value,
+            formaPagamento: document.getElementById('formaPagamentoDespesa').value,
+            valor: parseFloat(document.getElementById('valorDespesa').value) || 0,
+            descricao: document.getElementById('descricaoDespesa').value || '-',
+            comprovante: comprovanteBase64,
+            criadoEm: firebase.firestore.FieldValue.serverTimestamp()
+        };
+
+        await db.collection('despesas').add(payload);
+        document.getElementById('expenseForm').reset();
+        document.getElementById('dataDespesa').value = hojeISO;
+    });
+
+    /* --- RENDERIZAÇÃO DE TABELAS --- */
+    function renderizarParticipantes() {
+        const tbody = document.getElementById('participantList');
+        const filtro = document.getElementById('filtroPresencaPart').value;
+
+        let lista = [...dadosParticipantes];
+        if (filtro === 'PRESENTES') lista = lista.filter(p => p.presente);
+        if (filtro === 'PENDENTES') lista = lista.filter(p => !p.presente);
+
+        tbody.innerHTML = lista.map((p, i) => `
+            <tr>
+                <td><span class="number-badge">${fmtNumero(i + 1)}</span></td>
+                <td>
+                    <strong>${p.nome}</strong>
+                    ${p.responsavel !== '-' ? `<br><small style="color:#aaa">Resp: ${p.responsavel} (${p.contatoResponsavel})</small>` : ''}
+                </td>
+                <td>${p.telefone}</td>
+                <td>
+                    ${p.quarto !== '-' ? `🛏️ ${p.quarto}` : '-'}
+                    ${p.kitEntregue ? `<br><span class="kit-badge">🎁 Kit Entregue</span>` : ''}
+                </td>
+                <td>
+                    <div class="cell-inscricao">
+                        <span>Total: ${fmt(p.valorInscricao)}</span>
+                        <small style="color:#aaa">${fmtData(p.dataPagamento)}</small>
+                        <button class="${p.presente ? 'btn-checkin-done' : 'btn-checkin-pending'}" onclick="alternarCheckin('participantes', '${p.id}', ${!!p.presente})">
+                            ${p.presente ? '🟢 Presente (Check-in OK)' : '🔴 Ausente (Dar Check-in)'}
+                        </button>
+                    </div>
+                </td>
+                <td>${fmt(p.valorEntrada)}</td>
+                <td>${p.formaPagamento === 'Cartao_Credito' ? `Crédito (${p.parcelas}x)` : p.formaPagamento}</td>
+                <td>
+                    <button class="btn-qr" onclick="mostrarQRCode('${p.id}', '${p.nome.replace(/'/g, "\\'")}', '${p.quarto}')">🔲 QR</button>
+                    ${p.comprovante ? `<button class="btn-view" onclick="abrirImagem('${p.comprovante}')">🖼️ Ver</button>` : '-'}
+                </td>
+                <td>
+                    <button class="btn-edit" onclick="editarPart('${p.id}')">✏️</button>
+                    <button class="btn-danger" onclick="deletarDoc('participantes', '${p.id}')">🗑️</button>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    function renderizarLaranjinhas() {
+        const tbody = document.getElementById('laranjinhaList');
+        tbody.innerHTML = dadosLaranjinhas.map((l, i) => `
+            <tr>
+                <td><span class="number-badge">${fmtNumero(i + 1)}</span></td>
+                <td><strong>${l.nome}</strong></td>
+                <td><span class="tag-laranja">${l.funcao}</span></td>
+                <td>
+                    <div class="cell-inscricao">
+                        <span>Valor: ${fmt(l.valorInscricao)}</span>
+                        <small style="color:#aaa">${fmtData(l.dataPagamento)}</small>
+                        <button class="${l.presente ? 'btn-checkin-done' : 'btn-checkin-pending'}" onclick="alternarCheckin('laranjinhas', '${l.id}', ${!!l.presente})">
+                            ${l.presente ? '🟢 Presente' : '🔴 Ausente'}
+                        </button>
+                    </div>
+                </td>
+                <td>${l.formaPagamento === 'Cartao_Credito' ? `Crédito (${l.parcelas}x)` : l.formaPagamento}</td>
+                <td>
+                    <button class="btn-qr" onclick="mostrarQRCode('${l.id}', '${l.nome.replace(/'/g, "\\'")}', '${l.funcao}')">🔲 QR</button>
+                    ${l.comprovante ? `<button class="btn-view" onclick="abrirImagem('${l.comprovante}')">🖼️ Ver</button>` : '-'}
+                </td>
+                <td>
+                    <button class="btn-danger" onclick="deletarDoc('laranjinhas', '${l.id}')">🗑️</button>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    function renderizarDespesas() {
+        const tbody = document.getElementById('expenseList');
+        const filtro = document.getElementById('filtroCategoria').value;
+
+        let lista = [...dadosDespesas];
+        if (filtro !== 'TODAS') lista = lista.filter(d => d.categoria === filtro);
+
+        tbody.innerHTML = lista.map(d => `
+            <tr>
+                <td>${fmtData(d.dataDespesa)}</td>
+                <td><strong>${d.categoria}</strong></td>
+                <td>${d.descricao}</td>
+                <td>${d.formaPagamento}</td>
+                <td style="color:#f87171; font-weight:bold;">${fmt(d.valor)}</td>
+                <td>
+                    ${d.comprovante ? `<button class="btn-view" onclick="abrirImagem('${d.comprovante}')">🖼️ Recibo</button>` : '-'}
+                </td>
+                <td>
+                    <button class="btn-danger" onclick="deletarDoc('despesas', '${d.id}')">🗑️</button>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    /* --- DASHBOARD RESUMO --- */
+    function atualizarResumo() {
+        const totPart = dadosParticipantes.reduce((acc, p) => acc + (p.valorInscricao || 0), 0);
+        const totLaranja = dadosLaranjinhas.reduce((acc, l) => acc + (l.valorInscricao || 0), 0);
+        const totDesp = dadosDespesas.reduce((acc, d) => acc + (d.valor || 0), 0);
+        const saldo = (totPart + totLaranja) - totDesp;
+
+        const partPresentes = dadosParticipantes.filter(p => p.presente).length;
+        const laranjaPresentes = dadosLaranjinhas.filter(l => l.presente).length;
+
+        document.getElementById('tot-participantes').innerText = fmt(totPart);
+        document.getElementById('tot-laranjinhas').innerText = fmt(totLaranja);
+        document.getElementById('tot-despesas').innerText = fmt(totDesp);
+        document.getElementById('tot-saldo').innerText = fmt(saldo);
+
+        document.getElementById('count-checkin-part').innerText = `📍 ${partPresentes}/${dadosParticipantes.length} presentes`;
+        document.getElementById('count-checkin-laranja').innerText = `📍 ${laranjaPresentes}/${dadosLaranjinhas.length} presentes`;
+    }
+
+    /* --- RELATÓRIOS E IMPRESSÃO --- */
+    function gerarRelatorio(tipo) {
+        let win = window.open('', '_blank');
+        let content = '';
+        const dataHoje = new Date().toLocaleDateString('pt-BR');
+
+        const style = `
+            <style>
+                body { font-family: Arial, sans-serif; padding: 20px; color: #111; }
+                h1, h2 { text-align: center; margin-bottom: 5px; }
+                .header-rep { text-align: center; margin-bottom: 20px; border-bottom: 2px solid #000; padding-bottom: 10px; }
+                table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+                th, td { border: 1px solid #333; padding: 8px; text-align: left; font-size: 12px; }
+                th { background-color: #f2f2f2; }
+                .totais { margin-top: 20px; font-weight: bold; text-align: right; font-size: 14px; }
+            </style>
+        `;
+
+        if (tipo === 'participantes') {
+            content = `
+                <div class="header-rep">
+                    <h1>Face a Face de Homens</h1>
+                    <h2>Relatório Geral de Participantes</h2>
+                    <p>Data de Emissão: ${dataHoje} | Total Inscritos: ${dadosParticipantes.length}</p>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Nº</th>
+                            <th>Nome</th>
+                            <th>Telefone</th>
+                            <th>Quarto</th>
+                            <th>Responsável</th>
+                            <th>Pagamento</th>
+                            <th>Valor Inscrição</th>
+                            <th>Presença</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${dadosParticipantes.map((p, i) => `
+                            <tr>
+                                <td>${fmtNumero(i + 1)}</td>
+                                <td>${p.nome}</td>
+                                <td>${p.telefone}</td>
+                                <td>${p.quarto}</td>
+                                <td>${p.responsavel} (${p.contatoResponsavel})</td>
+                                <td>${p.formaPagamento}</td>
+                                <td>${fmt(p.valorInscricao)}</td>
+                                <td>${p.presente ? 'Presente' : 'Ausente'}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+        } else if (tipo === 'presenca') {
+            content = `
+                <div class="header-rep">
+                    <h1>Face a Face de Homens</h1>
+                    <h2>Lista de Presença e Alojamento</h2>
+                    <p>Data de Emissão: ${dataHoje}</p>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Nº</th>
+                            <th>Nome</th>
+                            <th>Quarto</th>
+                            <th>Kit</th>
+                            <th style="width: 40%;">Assinatura / Confirmar Entrada</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${dadosParticipantes.map((p, i) => `
+                            <tr>
+                                <td>${fmtNumero(i + 1)}</td>
+                                <td>${p.nome}</td>
+                                <td>${p.quarto}</td>
+                                <td>${p.kitEntregue ? 'SIM' : 'NÃO'}</td>
+                                <td></td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+        } else if (tipo === 'laranjinhas') {
+            content = `
+                <div class="header-rep">
+                    <h1>Face a Face de Homens</h1>
+                    <h2>Relatório da Equipe Laranjinhas</h2>
+                    <p>Data de Emissão: ${dataHoje} | Total Equipe: ${dadosLaranjinhas.length}</p>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Nº</th>
+                            <th>Nome</th>
+                            <th>Função</th>
+                            <th>Pagamento</th>
+                            <th>Valor Inscrição</th>
+                            <th>Presença</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${dadosLaranjinhas.map((l, i) => `
+                            <tr>
+                                <td>${fmtNumero(i + 1)}</td>
+                                <td>${l.nome}</td>
+                                <td>${l.funcao}</td>
+                                <td>${l.formaPagamento}</td>
+                                <td>${fmt(l.valorInscricao)}</td>
+                                <td>${l.presente ? 'Presente' : 'Ausente'}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+        } else if (tipo === 'despesas') {
+            const totalDesp = dadosDespesas.reduce((a, b) => a + (b.valor || 0), 0);
+            content = `
+                <div class="header-rep">
+                    <h1>Face a Face de Homens</h1>
+                    <h2>Relatório de Despesas</h2>
+                    <p>Data de Emissão: ${dataHoje}</p>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Data</th>
+                            <th>Categoria</th>
+                            <th>Descrição</th>
+                            <th>Pagamento</th>
+                            <th>Valor</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${dadosDespesas.map(d => `
+                            <tr>
+                                <td>${fmtData(d.dataDespesa)}</td>
+                                <td>${d.categoria}</td>
+                                <td>${d.descricao}</td>
+                                <td>${d.formaPagamento}</td>
+                                <td>${fmt(d.valor)}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+                <div class="totais">Total das Despesas: ${fmt(totalDesp)}</div>
+            `;
+        } else if (tipo === 'fechamento') {
+            const totPart = dadosParticipantes.reduce((acc, p) => acc + (p.valorInscricao || 0), 0);
+            const totLaranja = dadosLaranjinhas.reduce((acc, l) => acc + (l.valorInscricao || 0), 0);
+            const totDesp = dadosDespesas.reduce((acc, d) => acc + (d.valor || 0), 0);
+            const saldo = (totPart + totLaranja) - totDesp;
+
+            content = `
+                <div class="header-rep">
+                    <h1>Face a Face de Homens</h1>
+                    <h2>Demonstrativo de Fechamento de Caixa</h2>
+                    <p>Data de Emissão: ${dataHoje}</p>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Origem / Categoria</th>
+                            <th>Quantidade de Registros</th>
+                            <th>Valor Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Entradas — Inscrições Participantes</td>
+                            <td>${dadosParticipantes.length}</td>
+                            <td style="color: green;">+ ${fmt(totPart)}</td>
+                        </tr>
+                        <tr>
+                            <td>Entradas — Inscrições Laranjinhas</td>
+                            <td>${dadosLaranjinhas.length}</td>
+                            <td style="color: green;">+ ${fmt(totLaranja)}</td>
+                        </tr>
+                        <tr>
+                            <td>Saídas — Despesas do Evento</td>
+                            <td>${dadosDespesas.length}</td>
+                            <td style="color: red;">- ${fmt(totDesp)}</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="totais" style="font-size: 16px; margin-top: 30px;">
+                    SALDO FINAL EM CAIXA: ${fmt(saldo)}
+                </div>
+            `;
+        }
+
+        win.document.write(`
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <title>Relatório - Face a Face</title>
+                ${style}
+            </head>
+            <body onload="window.print()">
+                ${content}
+            </body>
+            </html>
+        `);
+        win.document.close();
+    }
+</script>

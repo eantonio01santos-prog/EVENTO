@@ -1,0 +1,17 @@
+{
+  "short_name": "Face a Face",
+  "name": "Face a Face de Homens - Gestão",
+  "icons": [
+    {
+      "src": "cartaz.jpg",
+      "sizes": "192x192 512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "./index.html",
+  "background_color": "#070504",
+  "theme_color": "#d4af37",
+  "display": "standalone",
+  "orientation": "portrait"
+}
